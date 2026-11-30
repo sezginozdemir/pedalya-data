@@ -10,6 +10,7 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import { PbfReader } from 'pbf';
+import { buildRoute, isBikeRoute, namedRoutes } from '../server/bike-routes.mjs';
 import { ROOT, config } from '../server/config.mjs';
 import { chainWays, cycleKind, encodePolyline, pathLengthKm, simplify } from '../server/cycle.mjs';
 import { isPoi, normalize } from '../server/poi.mjs';
@@ -223,7 +224,8 @@ function readRelation(bytes, block) {
     else if (tag === 3) o.vals = pbf.readPackedVarint();
     else if (tag === 9) o.members = delta(pbf.readPackedSVarint());
     else if (tag === 10) o.types = pbf.readPackedVarint();  }, { keys: [], vals: [], members: [], types: [] });
-  return { id: r.id, tags: zipTags(r.keys, r.vals, block.strings), wayIds: r.members.filter((_, i) => r.types[i] === 1) };
+  const members = (type) => r.members.filter((_, i) => r.types[i] === type);
+  return { id: r.id, tags: zipTags(r.keys, r.vals, block.strings), wayIds: members(1), relationIds: members(2) };
 }
 
 // --- Cikarim ---
@@ -235,6 +237,7 @@ async function extract(file) {
   const ways = new Map(); // id -> { tags, refs }
   const relations = [];
   const cycleWays = [];
+  const bikeRoutes = new Map(); // Ust rotalarin alt iliskileri icin adsizlar da tutulur
 
   await forEachBlock(file, 'gecis 1/3', {
     dense(id, lat, lon, tags) {
@@ -247,14 +250,18 @@ async function extract(file) {
     },
     relation(r) {
       if (isPoi(r.tags, 'relation') && r.wayIds.length) relations.push(r);
+      if (isBikeRoute(r.tags)) bikeRoutes.set(r.id, r);
     },
   });
-  log(`Eslesen: ${nodes.length} dugum, ${ways.size} yol, ${relations.length} iliski, ${cycleWays.length} bisiklet yolu`);
+  log(`Eslesen: ${nodes.length} dugum, ${ways.size} yol, ${relations.length} iliski, ${cycleWays.length} bisiklet yolu, ${bikeRoutes.size} rota iliskisi`);
+
+  const named = namedRoutes(bikeRoutes);
 
   const wanted = new Set(relations.flatMap((r) => r.wayIds));
+  for (const route of named) for (const id of route.wayIds) wanted.add(id);
   const memberRefs = new Map();
   await forEachBlock(file, 'gecis 2/3', {
-    way(w) { if (wanted.has(w.id)) memberRefs.set(w.id, w.refs); },
+    way(w) { if (wanted.has(w.id)) memberRefs.set(w.id, Float64Array.from(w.refs)); },
   });
 
   // Buyuk ulkelerde Map/Set bellege sigmaz: sirali dizi ve ikili arama kullanilir.
@@ -296,7 +303,7 @@ async function extract(file) {
   const items = nodes.map(normalize);
   for (const [id, w] of ways) items.push(normalize({ type: 'way', id, tags: w.tags, center: center(w.refs) }));
   for (const r of relations) {
-    items.push(normalize({ type: 'relation', id: r.id, tags: r.tags, center: center(r.wayIds.flatMap((w) => memberRefs.get(w) ?? [])) }));
+    items.push(normalize({ type: 'relation', id: r.id, tags: r.tags, center: center(r.wayIds.flatMap((w) => Array.from(memberRefs.get(w) ?? []))) }));
   }
 
   const paths = [];
@@ -309,7 +316,10 @@ async function extract(file) {
       km: pathLengthKm(points), coords: encodePolyline(points),
     });
   }
-  return { items: items.filter(Boolean), paths };
+  const routes = named
+    .map((r) => buildRoute(r.id, r.info, r.wayIds.map((id) => memberRefs.get(id)).filter(Boolean), coordOf))
+    .filter(Boolean);
+  return { items: items.filter(Boolean), paths, routes };
 }
 
 const NO_COORD = -2147483648;
@@ -363,18 +373,18 @@ async function importRegion(store, region, { force, keepRaw }) {
   }
 
   const file = await download(url, date);
-  const { items, paths } = await extract(file);
+  const { items, paths, routes } = await extract(file);
   if (!items.length) throw new Error('Hic nokta cikmadi; mevcut veri korunuyor');
 
   const saved = store.replaceRegion({
     id: region.id, name: region.name, countries: region.countries, dataDate: date.toISOString(),
-  }, items, paths);
+  }, items, paths, routes);
   if (!keepRaw) await unlink(file);
 
   const byCat = {};
   for (const p of items) byCat[p.cat] = (byCat[p.cat] ?? 0) + 1;
   const km = Math.round(paths.reduce((sum, p) => sum + p.km, 0));
-  log(`${region.id}: ${saved} nokta, ${paths.length} bisiklet yolu (${km} km) yazildi ${JSON.stringify(byCat)}`);
+  log(`${region.id}: ${saved} nokta, ${paths.length} bisiklet yolu (${km} km), ${routes.length} adli rota yazildi ${JSON.stringify(byCat)}`);
 }
 
 const args = process.argv.slice(2);

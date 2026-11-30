@@ -7,7 +7,9 @@ import path from 'node:path';
 export const PACK_SCHEMA = 2; // Dosya bicimi degisirse artar; eski uygulamalar uyumsuz paketi indirmez
 const FIELDS = ['id', 'cat', 'name', 'lat', 'lon', 'phone', 'website', 'hours', 'address', 'repair', 'rental', 'pump'];
 
-export function writePack(file, items, paths = []) {
+export const ROUTE_FIELDS = ['id', 'name', 'ref', 'network', 'km', 'south', 'west', 'north', 'east', 'lines'];
+
+export function writePack(file, items, paths = [], routes = []) {
   rmSync(file, { force: true });
   const db = new DatabaseSync(file);
   db.exec(`
@@ -19,12 +21,18 @@ export function writePack(file, items, paths = []) {
     CREATE INDEX pois_position ON pois (lat, lon);
     CREATE TABLE cycleways (kind TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, km REAL NOT NULL, coords TEXT NOT NULL);
     CREATE INDEX cycleways_position ON cycleways (lat, lon);
+    CREATE TABLE routes (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, ref TEXT, network TEXT, km REAL NOT NULL,
+      south REAL NOT NULL, west REAL NOT NULL, north REAL NOT NULL, east REAL NOT NULL, lines TEXT NOT NULL
+    );
   `);
   const insert = db.prepare(`INSERT OR IGNORE INTO pois VALUES (${Array(FIELDS.length).fill('?').join(', ')})`);
   db.exec('BEGIN');
   for (const p of items) insert.run(...FIELDS.map((f) => (typeof p[f] === 'boolean' ? Number(p[f]) : p[f])));
   const insertPath = db.prepare('INSERT INTO cycleways VALUES (?, ?, ?, ?, ?)');
   for (const p of paths) insertPath.run(p.kind, p.lat, p.lon, Math.round(p.km * 100) / 100, p.coords);
+  const insertRoute = db.prepare(`INSERT INTO routes (${ROUTE_FIELDS.join(', ')}) VALUES (${Array(ROUTE_FIELDS.length).fill('?').join(', ')})`);
+  for (const r of routes) insertRoute.run(...ROUTE_FIELDS.map((f) => r[f]));
   db.exec('COMMIT');
   db.exec('VACUUM');
   db.close();
@@ -83,7 +91,8 @@ export async function buildPacks({ store, community, dir }) {
     const items = community.apply(store.regionItems(region.id));
     const dbFile = path.join(dir, `${region.id}.db`);
     const paths = store.regionPaths(region.id);
-    writePack(dbFile, items, paths);
+    const routes = store.regionRoutes(region.id);
+    writePack(dbFile, items, paths, routes);
 
     packs.push({
       id: region.id,
@@ -95,6 +104,7 @@ export async function buildPacks({ store, community, dir }) {
       dataDate: region.dataDate,
       poiCount: items.length,
       pathKm: Math.round(paths.reduce((sum, p) => sum + p.km, 0)),
+      routeCount: routes.length,
       counts: Object.fromEntries(['shop', 'repair', 'rental', 'parking', 'charging', 'station', 'park', 'water'].map((cat) => [cat, items.filter((p) => p.cat === cat).length])),
       file: `${region.id}.db`,
       sizeBytes: statSync(dbFile).size,
