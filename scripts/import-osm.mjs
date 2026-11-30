@@ -54,14 +54,14 @@ async function remoteDate(url) {
 }
 
 // Saglama dosyasi alinamadi diye gigabaytlarca inmis dosya silinmez: baglanti hatasinda yeniden denenir.
-// Geofabrik bazi buyuk dosyalar icin .md5 yayinlamaz (404); o zaman null doner ve boyut kontrolu yapilir.
+// Geofabrik bazi buyuk dosyalar icin .md5 yayinlamaz (404) veya istek hic yanitlanmaz; o zaman null doner ve boyut kontrolu yapilir.
 async function remoteMd5(url, attempts = 5) {
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(url + '.md5').catch(() => null);
     if (res?.status === 404) return null;
     const value = res?.ok ? (await res.text()).split(/\s+/)[0] : '';
     if (/^[0-9a-f]{32}$/.test(value)) return value;
-    if (attempt === attempts) throw new Error(`MD5 dosyasi alinamadi (HTTP ${res?.status ?? 'baglanti hatasi'})`);
+    if (attempt === attempts) return null;
     await new Promise((resolve) => setTimeout(resolve, 30000));
   }
 }
@@ -93,7 +93,7 @@ async function download(url, date) {
       await unlink(partial);
       throw new Error('MD5 yok ve indirilen boyut beklenenle ayni degil');
     }
-    log('MD5 yayinlanmamis, dosya boyutu dogrulandi');
+    log('MD5 alinamadi, dosya boyutu dogrulandi');
   }
   await rename(partial, file);
   log('Indirme tamam');
