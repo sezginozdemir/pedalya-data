@@ -31,6 +31,26 @@ test('etiketler uygulama noktasina donusur', () => {
   assert.equal(p.repair, true);
 });
 
+test('herkese acik tuvaletler ve mola yerleri alinir', () => {
+  const cat = (tags) => normalize({ type: 'node', id: 1, lat: 45, lon: 7, tags }).cat;
+  assert.ok(isPoi({ amenity: 'toilets' }, 'way'));
+  assert.ok(isPoi({ amenity: 'toilets', access: 'yes' }, 'node'));
+  assert.ok(!isPoi({ amenity: 'toilets', access: 'customers' }, 'node'));
+  assert.ok(isPoi({ tourism: 'picnic_site' }, 'way'));
+  assert.ok(isPoi({ amenity: 'shelter', shelter_type: 'picnic_shelter' }, 'node'));
+  assert.ok(!isPoi({ amenity: 'shelter', shelter_type: 'public_transport' }, 'node'));
+  assert.ok(!isPoi({ amenity: 'shelter' }, 'node'));
+  assert.ok(!isPoi({ tourism: 'picnic_site', access: 'private' }, 'node'));
+  assert.ok(!isPoi({ amenity: 'bench' }, 'node'));
+
+  assert.equal(cat({ amenity: 'toilets' }), 'toilet');
+  assert.equal(cat({ tourism: 'picnic_site' }), 'rest');
+  assert.equal(cat({ amenity: 'shelter', shelter_type: 'gazebo' }), 'rest');
+  assert.equal(cat({ tourism: 'picnic_site', leisure: 'park', name: 'Park' }), 'park');
+  assert.equal(cat({ tourism: 'picnic_site', leisure: 'park' }), 'rest');
+  assert.equal(normalize({ type: 'node', id: 1, lat: 45, lon: 7, tags: { amenity: 'toilets', operator: 'Comune' } }).name, null);
+});
+
 test('konumsuz kayit atilir', () => {
   assert.equal(normalize({ type: 'way', id: 1, tags: { shop: 'bicycle' } }), null);
 });

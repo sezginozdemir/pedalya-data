@@ -28,12 +28,24 @@ function isTrainStation(t) {
     !['subway', 'light_rail', 'monorail', 'funicular', 'miniature', 'tram'].includes(t.station);
 }
 
-// POI_QUERY ile ayni kural (park yerleri, sarj ve istasyonlar yalnizca PBF aktarimindan gelir)
+const CLOSED_TO_PUBLIC = ['private', 'no', 'customers', 'permit'];
+
+const isToilet = (t) => t.amenity === 'toilets' && !CLOSED_TO_PUBLIC.includes(t.access);
+
+// Mola yeri: piknik alani ya da siginak. Banklar sayisi yuzunden, otobus duraklari ise anlamsiz oldugu icin alinmaz.
+function isRestSpot(t) {
+  const shelter = t.amenity === 'shelter' && ['picnic_shelter', 'weather_shelter', 'gazebo'].includes(t.shelter_type);
+  return (t.tourism === 'picnic_site' || shelter) && !CLOSED_TO_PUBLIC.includes(t.access);
+}
+
+// POI_QUERY ile ayni kural (park yerleri, sarj, istasyon, tuvalet ve mola yerleri yalnizca PBF aktarimindan gelir)
 export function isPoi(t, type) {
   if (isDefunct(t)) return false;
   return isNotableParking(t) ||
     isBikeCharging(t) ||
     isTrainStation(t) ||
+    isToilet(t) ||
+    isRestSpot(t) ||
     t.shop === 'bicycle' ||
     t['service:bicycle:repair'] === 'yes' ||
     t.amenity === 'bicycle_repair_station' ||
@@ -49,7 +61,9 @@ function categorize(t) {
   if (t.amenity === 'bicycle_repair_station') return 'repair';
   if (t.amenity === 'bicycle_rental') return 'rental';
   if (t.amenity === 'drinking_water') return 'water';
-  if (t.leisure === 'park') return 'park';
+  if (isToilet(t)) return 'toilet';
+  if (t.leisure === 'park' && t.name) return 'park';
+  if (isRestSpot(t)) return 'rest';
   return 'shop';
 }
 
@@ -59,10 +73,12 @@ export function normalize(e) {
   const lon = e.lon ?? e.center?.lon;
   if (lat == null || lon == null) return null;
   const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+  const cat = categorize(t);
   return {
     id: `${e.type}/${e.id}`,
-    cat: categorize(t),
-    name: t.name ?? t.brand ?? t.operator ?? null,
+    cat,
+    // Tuvalet ve mola yerinde isletmeci adi ("belediye") baslik olarak yaniltir
+    name: t.name ?? (cat === 'toilet' || cat === 'rest' ? null : t.brand ?? t.operator ?? null),
     lat, lon,
     phone: t.phone ?? t['contact:phone'] ?? null,
     website: t.website ?? t['contact:website'] ?? null,

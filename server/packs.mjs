@@ -105,7 +105,7 @@ export async function buildPacks({ store, community, dir }) {
       poiCount: items.length,
       pathKm: Math.round(paths.reduce((sum, p) => sum + p.km, 0)),
       routeCount: routes.length,
-      counts: Object.fromEntries(['shop', 'repair', 'rental', 'parking', 'charging', 'station', 'park', 'water'].map((cat) => [cat, items.filter((p) => p.cat === cat).length])),
+      counts: Object.fromEntries(['shop', 'repair', 'rental', 'parking', 'charging', 'station', 'park', 'water', 'toilet', 'rest'].map((cat) => [cat, items.filter((p) => p.cat === cat).length])),
       file: `${region.id}.db`,
       sizeBytes: statSync(dbFile).size,
       version: (await digest(dbFile)).slice(0, 16), // Icerik degisince surum degisir
