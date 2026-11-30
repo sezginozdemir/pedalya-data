@@ -16,10 +16,24 @@ function isNotableParking(t) {
   return !!t.name || parseInt(t.capacity, 10) >= 20 || ['building', 'lockers', 'shed'].includes(t.bicycle_parking);
 }
 
-// POI_QUERY ile ayni kural (park yerleri haric)
+// E-bisiklet sarj noktasi: sarj istasyonlarinin cogu araba icindir, yalnizca bisiklete acik olanlar alinir
+function isBikeCharging(t) {
+  return t.amenity === 'charging_station' && ['yes', 'designated'].includes(t.bicycle) &&
+    !['private', 'no'].includes(t.access);
+}
+
+// Tren istasyonlari ve duraklari; metro, tramvay benzeri hatlar ve turistik trenler alinmaz
+function isTrainStation(t) {
+  return ['station', 'halt'].includes(t.railway) && !!t.name && t.usage !== 'tourism' &&
+    !['subway', 'light_rail', 'monorail', 'funicular', 'miniature', 'tram'].includes(t.station);
+}
+
+// POI_QUERY ile ayni kural (park yerleri, sarj ve istasyonlar yalnizca PBF aktarimindan gelir)
 export function isPoi(t, type) {
   if (isDefunct(t)) return false;
   return isNotableParking(t) ||
+    isBikeCharging(t) ||
+    isTrainStation(t) ||
     t.shop === 'bicycle' ||
     t['service:bicycle:repair'] === 'yes' ||
     t.amenity === 'bicycle_repair_station' ||
@@ -30,6 +44,8 @@ export function isPoi(t, type) {
 
 function categorize(t) {
   if (t.amenity === 'bicycle_parking') return 'parking';
+  if (isBikeCharging(t)) return 'charging';
+  if (isTrainStation(t)) return 'station';
   if (t.amenity === 'bicycle_repair_station') return 'repair';
   if (t.amenity === 'bicycle_rental') return 'rental';
   if (t.amenity === 'drinking_water') return 'water';

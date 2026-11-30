@@ -214,7 +214,7 @@ test('paketler uretilir ve sunulur, onayli duzeltme icindedir', async () => {
   assert.match(pack.version, /^[0-9a-f]{16}$/);
   assert.equal(pack.titles.tr, 'Türkiye');
   assert.equal(pack.titles.de, 'Türkei');
-  assert.deepEqual(pack.counts, { shop: 1, repair: 0, rental: 0, park: 0, water: 0 });
+  assert.deepEqual(pack.counts, { shop: 1, repair: 0, rental: 0, parking: 0, charging: 0, station: 0, park: 0, water: 0 });
   assert.deepEqual(pack.center, { lat: 40.99, lon: 29.03 });
 
   const app = createApp({ routes, config: { ...config, packsDir, trustProxy: 'none', rateLimits: { default: 100 } } });

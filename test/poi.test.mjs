@@ -47,3 +47,23 @@ test('bisiklet park yerlerinden yalnizca anlamli olanlar alinir', () => {
   assert.ok(!isPoi({ ...rack, capacity: '80', access: 'customers' }, 'node'));
   assert.equal(normalize({ type: 'node', id: 1, lat: 1, lon: 2, tags: { ...rack, capacity: '40' } }).cat, 'parking');
 });
+
+test('bisiklete acik sarj noktalari alinir', () => {
+  const charger = { amenity: 'charging_station' };
+  assert.ok(!isPoi(charger, 'node')); // Araba sarji
+  assert.ok(!isPoi({ ...charger, bicycle: 'no' }, 'node'));
+  assert.ok(!isPoi({ ...charger, bicycle: 'yes', access: 'private' }, 'node'));
+  assert.ok(isPoi({ ...charger, bicycle: 'designated' }, 'node'));
+  assert.equal(normalize({ type: 'node', id: 1, lat: 1, lon: 2, tags: { ...charger, bicycle: 'yes' } }).cat, 'charging');
+});
+
+test('tren istasyonlari alinir, metro ve turistik hatlar alinmaz', () => {
+  const station = { railway: 'station', name: 'Porta Nuova' };
+  assert.ok(isPoi(station, 'node'));
+  assert.ok(isPoi({ railway: 'halt', name: 'Durak' }, 'node'));
+  assert.ok(!isPoi({ railway: 'station' }, 'node')); // Adsiz
+  for (const kind of ['subway', 'light_rail', 'funicular']) assert.ok(!isPoi({ ...station, station: kind }, 'node'), kind);
+  assert.ok(!isPoi({ ...station, usage: 'tourism' }, 'node'));
+  assert.ok(!isPoi({ railway: 'abandoned', name: 'Eski' }, 'node'));
+  assert.equal(normalize({ type: 'node', id: 2, lat: 1, lon: 2, tags: station }).cat, 'station');
+});
