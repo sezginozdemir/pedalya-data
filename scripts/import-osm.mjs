@@ -13,12 +13,14 @@ import { PbfReader } from 'pbf';
 import { ROOT, config } from '../server/config.mjs';
 import { chainWays, cycleKind, encodePolyline, pathLengthKm, simplify } from '../server/cycle.mjs';
 import { isPoi, normalize } from '../server/poi.mjs';
+import { fetchWithRetry, wait } from '../server/retry.mjs';
 import { openStore } from '../server/store.mjs';
 
 const RAW_DIR = config.rawDir;
 const CATALOG = 'https://download.geofabrik.de/index-v1-nogeom.json';
 
 const log = (msg) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${msg}`);
+const request = (url, options) => fetchWithRetry(url, options, { onRetry: (reason) => log(`${reason}, yeniden denenecek: ${url}`) });
 
 // --- Indirme ---
 
@@ -30,7 +32,7 @@ function md5(file) {
 }
 
 async function loadCatalog() {
-  const res = await fetch(CATALOG);
+  const res = await request(CATALOG);
   if (!res.ok) throw new Error(`Katalog HTTP ${res.status}`);
   return (await res.json()).features.map((f) => f.properties);
 }
@@ -48,7 +50,7 @@ function resolveRegion(catalog, arg) {
 }
 
 async function remoteDate(url) {
-  const head = await fetch(url, { method: 'HEAD' });
+  const head = await request(url, { method: 'HEAD' });
   if (!head.ok) throw new Error(`Geofabrik HTTP ${head.status}`);
   return new Date(head.headers.get('last-modified'));
 }
@@ -66,7 +68,20 @@ async function remoteMd5(url, attempts = 5) {
   }
 }
 
-async function download(url, date) {
+// Indirme yarida koparsa bastan denenir
+async function download(url, date, attempts = 3) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadOnce(url, date);
+    } catch (err) {
+      if (attempt === attempts) throw err;
+      log(`Indirme basarisiz (${err.message}), yeniden denenecek`);
+      await wait(60000 * attempt);
+    }
+  }
+}
+
+async function downloadOnce(url, date) {
   const file = path.join(RAW_DIR, path.basename(url));
   await mkdir(RAW_DIR, { recursive: true });
   if (existsSync(file) && (await stat(file)).mtime >= date) {
@@ -75,7 +90,7 @@ async function download(url, date) {
   }
 
   log(`Indiriliyor: ${url}`);
-  const res = await fetch(url);
+  const res = await request(url);
   if (!res.ok) throw new Error(`Geofabrik HTTP ${res.status}`);
   const partial = file + '.part';
   await pipeline(Readable.fromWeb(res.body), createWriteStream(partial));
